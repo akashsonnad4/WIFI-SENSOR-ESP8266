@@ -16,9 +16,10 @@ private:
 
     bool dataready;            // Response received
     bool success;              // Response status
+     unsigned long requestTime;
 
 public:
-
+     bool isTimeout(uint32_t timeoutMs);
     ModbusHandler(int rxPin, int txPin);
 
     void begin(int deRePin);

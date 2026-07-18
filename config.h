@@ -1,7 +1,7 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#define MAX_QUERIES 520
+#define MAX_QUERIES 501
 
 struct querydata
 {

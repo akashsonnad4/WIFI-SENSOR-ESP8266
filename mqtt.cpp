@@ -4,22 +4,27 @@ MQTTHandler* gmqtt = nullptr;
 
 void mqttcallback(char* topic,byte* payload,unsigned int length)
 {
- char msg[300];
+  Serial.printf("\n[MQTT CALLBACK START] Heap = %u\n",
+              ESP.getFreeHeap());
+ static char msg[8192];
  if(length >= sizeof(msg))
 {
     length = sizeof(msg)-1;
 }
  memcpy(msg,payload,length);
+
  msg[length]='\0';
- 
- Serial.print("topic received: ");
- 
+ Serial.print("MQTT payload length = ");
+Serial.println(length);
+
  Serial.println(topic);
  
  Serial.print("messege received: ");
  
  Serial.println(msg);
-
+Serial.print("Query count after parse = ");
+Serial.println(gmqtt->querycount);
+ 
  if (strcmp(topic,"vtms/delay")==0)
  {
   uint32_t delaysec=atoi(msg);
@@ -28,7 +33,12 @@ void mqttcallback(char* topic,byte* payload,unsigned int length)
     gmqtt->pubdelay=delaysec*1000;
         Serial.print("publish delay change to: ");
      
-     Serial.println(gmqtt->pubdelay);
+     Serial.println(gmqtt->pubdelay);char delaymsg[20];
+
+sprintf(delaymsg,"%lu",delaysec);
+
+// gmqtt->client.publish("vtms/delay",delaymsg,true);
+
   }
  }
 
@@ -47,14 +57,23 @@ void mqttcallback(char* topic,byte* payload,unsigned int length)
         gmqtt->parsequery(msg);
         gmqtt->newconfig=true;
 
-        gmqtt->clearRetained("vtms/query");
+        // gmqtt->clearRetained("vtms/query");
     }
   }
+if(strcmp(topic,"vtms/ap")==0)
+{
+    if(strcmp(msg,"start")==0)
+    {
+        gmqtt->aprequested=true;
 
+        Serial.println("AP MODE REQUESTED FROM MQTT");
+    }
+}
 }
 
 void MQTTHandler::parsequery(char *msg)
-{
+{Serial.printf("[PARSE START] Heap = %u\n",
+              ESP.getFreeHeap());
   querycount = 0;
 
   char* token = strtok(msg, ";");
@@ -66,10 +85,10 @@ void MQTTHandler::parsequery(char *msg)
     uint32_t delayv = 0;
 
     // RANGE format: slaveid,fcode,startaddr,endaddr,delay
-    int n = sscanf(token, "%hhu,%hhu,%hu,%hu,%lu",
-                   &slaveid, &fcode, &startaddr, &endaddr, &delayv);
+    int n = sscanf(token, "%hhu,%hhu,%hu,%hu",
+                   &slaveid, &fcode, &startaddr, &endaddr);
 
-    if(n == 5)
+    if(n == 4)
     {
         for(uint16_t addr = startaddr; addr <= endaddr && querycount < MAX_QUERIES; addr++)
         {
@@ -88,15 +107,15 @@ void MQTTHandler::parsequery(char *msg)
     {
         // SINGLE format: slaveid,fcode,address,delay (still works as before)
         uint16_t address = 0;
-        n = sscanf(token, "%hhu,%hhu,%hu,%lu", &slaveid, &fcode, &address, &delayv);
+        n = sscanf(token, "%hhu,%hhu,%hu", &slaveid, &fcode, &address);
 
-        if(n == 4)
+        if(n == 3)
         {
             querydata* q = &queries[querycount];
             q->slaveid = slaveid;
             q->fcode   = fcode;
             q->address = address;
-            q->delay   = delayv;
+          
             q->value   = 0;
             q->valid   = false;
             q->lastread = 0;
@@ -109,77 +128,36 @@ void MQTTHandler::parsequery(char *msg)
 
   Serial.print("number of queries= ");
   Serial.println(querycount);
+  Serial.printf("[PARSE END] Heap = %u\n",
+              ESP.getFreeHeap());
+
+Serial.printf("[QUERY COUNT] = %u\n",
+              querycount);
 }
 
 
-MQTTHandler::MQTTHandler(const char* ssid,
-                          const char* password,
-                          const char* broker,
+MQTTHandler::MQTTHandler(  const char* broker,
                           const char* mqttuser,
                           const char* mqttpassword,
                           const char* topic)
                           :client(espclient)
 {
-  this->ssid = ssid;
-  this->password = password;
   this->broker = broker;
   this->mqttuser = mqttuser;
   this->mqttpassword = mqttpassword;
   this->topic = topic;
+  
    gmqtt = this;  
 }
 
-void MQTTHandler :: begin()
+void MQTTHandler::begin()
 {
-  storage.begin();
-  WiFi.mode(WIFI_STA);
-    
-  WiFi.begin(ssid,password);
-  
-  Serial.print("ESP IP = ");
+    client.setServer(broker,1883);
 
-  Serial.println(WiFi.localIP());
+    client.setBufferSize(8192);
 
-  Serial.print("Broker = ");
-
-  Serial.println(broker);
-  
-  Serial.print("connecting wifi");
-  
-  unsigned long wifistart=millis();
-
-  while(WiFi.status()!=WL_CONNECTED){
-    delay(1000);
-    
-    Serial.print(".");
-
-    if(millis()-wifistart>15000)
-    {
-      Serial.println();
-      Serial.println("wifi timeout");
-      return;
-    }
-  }
-  
-  Serial.println();
-  
-  Serial.println("connected");
-  
-  Serial.print("ESP IP = ");
-
-Serial.println(WiFi.localIP());
-
-Serial.print("Gateway = ");
-
-Serial.println(WiFi.gatewayIP());
-
-Serial.print("Broker = ");
-
-Serial.println(broker);
-  client.setServer(broker,1883);
-  client.setBufferSize(1024);
-  client.setCallback(mqttcallback);
-  }
+    client.setCallback(mqttcallback);
+}
 
 void MQTTHandler::clearRetained(const char* topic)
 {
@@ -204,7 +182,8 @@ void MQTTHandler::clearRetained(const char* topic)
         Serial.println("mqtt connection established...");
         client.subscribe("vtms/delay");
          client.subscribe("vtms/query");
-         
+         client.subscribe("vtms/ap");
+
          Serial.println("subscribe: vtms/delay");
          Serial.println("subscribe: vtms/query");
      }
@@ -218,39 +197,10 @@ void MQTTHandler::clearRetained(const char* topic)
    }
   }
 
-  void MQTTHandler :: wifireconnect()
-  {
-  if(WiFi.status()!=WL_CONNECTED)
-  {
-         Serial.println("wifi lost");
-          WiFi.disconnect(true);
-              delay(1000);
-
-              WiFi.mode(WIFI_STA);
-              WiFi.begin(ssid,password);
-            unsigned long start= millis();
-
-    while(WiFi.status()!= WL_CONNECTED && millis()-start<15000)
-    {
-      delay(500);
-      Serial.print(".");
-    }
-
-    if(WiFi.status()==WL_CONNECTED)
-    {
-      Serial.println();
-      Serial.println("wifi connected");
-
-      Serial.print("ESP IP= ");
-      Serial.println(WiFi.localIP());
-    }
-  }
-
-  }
+ 
 
   void MQTTHandler::task()
 {
-    wifireconnect();
 
     if(WiFi.status() == WL_CONNECTED)
     {
@@ -303,11 +253,11 @@ void MQTTHandler::publishValue(querydata* q)
     char payload[200];
 
     sprintf(payload,
-            "{\"slaveid\":%u,\"fcode\":%u,\"address\":%u,\"delay\":%lu,\"value\":%u}",
+            "{\"slaveid\":%u,\"fcode\":%u,\"address\":%u,\"value\":%u}",
             q->slaveid,
             q->fcode,
             q->address,
-            q->delay,
+           
             q->value);
 
     client.publish("vtms/data", payload);
@@ -315,10 +265,34 @@ void MQTTHandler::publishValue(querydata* q)
     Serial.print("Published : ");
     Serial.println(payload);
 }
+
 uint32_t MQTTHandler::getpublishdelay()
 {
   return pubdelay;
 }
+
+void MQTTHandler::publishBatch(querydata** batch, uint8_t count)
+{
+    char payload[200] = "";
+    char temp[30];
+
+    for(uint8_t i = 0; i < count; i++)
+    {
+        sprintf(temp, "%u:%u", batch[i]->address, batch[i]->value);
+        strcat(payload, temp);
+
+        if(i < count - 1)
+        {
+            strcat(payload, ";");
+        }
+    }
+
+    client.publish("vtms/data", payload);
+
+    Serial.print("Published batch : ");
+    Serial.println(payload);
+}
+
 void MQTTHandler::disconnect()
 {
     if(client.connected())

@@ -76,7 +76,8 @@ void ModbusHandler::task()
     Serial.println("---------------------");
     Serial.print("read register: ");
     Serial.println(regaddress);
-
+    
+      requestTime = millis();  
     bool status=mb.readIreg(slaveId, regaddress,&value,1,cb );
     Serial.print("read reg () returned : ");
     Serial.println(status);

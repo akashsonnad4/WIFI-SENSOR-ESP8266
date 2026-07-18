@@ -1,83 +1,61 @@
 #include "wifi.h"
 
-WiFiHandler::WiFiHandler(const char* ssid,
-                         const char* password)
+WiFiHandler::WiFiHandler(const char* ssid, const char* password)
 {
     this->ssid = ssid;
     this->password = password;
     mqtt=nullptr;
     storage=nullptr;
 }
+
 void WiFiHandler::attach(MQTTHandler* m,Storage* s)
 {
     mqtt=m;
     storage=s;
 }
+void WiFiHandler::setCredentials(const char* ssid,
+                                 const char* password)
+{
+    this->ssid = ssid;
+    this->password = password;
+}
 void WiFiHandler::begin()
 {
+    WiFi.disconnect(true);
+    delay(300);
+
     WiFi.mode(WIFI_STA);
 
-    WiFi.begin(ssid, password);
+    Serial.print("Connecting to ");
+    Serial.println(ssid);
 
-    Serial.print("Connecting WiFi");
+    WiFi.begin(ssid,password);
 
-    while(WiFi.status() != WL_CONNECTED)
-    {
-        delay(500);
-        Serial.print(".");
-    }
+    connectInProgress = true;
+    connectStart = millis();
 
-    Serial.println();
-
-    Serial.println("WiFi Connected");
-
-    Serial.print("IP Address : ");
-    Serial.println(WiFi.localIP());
-
-    Serial.print("Gateway : ");
-    Serial.println(WiFi.gatewayIP());
-
-    Serial.print("RSSI : ");
-    Serial.println(WiFi.RSSI());
+    Serial.println("WiFi Connect Started");
 }
-
 void WiFiHandler::reconnect()
 {
-    if(WiFi.status() != WL_CONNECTED)
+    static unsigned long lastattempt=0;
+
+    if(WiFi.status()==WL_CONNECTED)
     {
-        Serial.println("WiFi Lost");
+        return;
+    }
 
-        WiFi.disconnect(true);
+    if(millis()-lastattempt>5000)
+    {
+        lastattempt=millis();
 
-        delay(1000);
+        Serial.println("Retry WiFi");
 
-        WiFi.mode(WIFI_STA);
+         WiFi.reconnect();
+        // WiFi.disconnect();
+delay(100);
 
-        WiFi.begin(ssid, password);
-
-        unsigned long start = millis();
-
-        while(WiFi.status() != WL_CONNECTED &&
-              millis() - start < 15000)
-        {
-            delay(500);
-            Serial.print(".");
-        }
-
-        if(WiFi.status() == WL_CONNECTED)
-        {
-            Serial.println();
-
-            Serial.println("WiFi Reconnected");
-
-            Serial.print("IP Address : ");
-            Serial.println(WiFi.localIP());
-        }
-        else
-        {
-            Serial.println();
-            Serial.println("WiFi Reconnect Failed");
-        }
+WiFi.begin(ssid,password);
     }
 }
 void WiFiHandler::disconnect()
@@ -121,7 +99,34 @@ void WiFiHandler::disconnect()
 // }
 bool WiFiHandler::isConnected()
 {
-    return (WiFi.status() == WL_CONNECTED);
+    if(WiFi.status() == WL_CONNECTED)
+    {
+        static bool printed = false;
+
+        if(!printed)
+        {
+            Serial.println("========== WIFI CONNECTED ==========");
+            Serial.print("SSID     : ");
+            Serial.println(WiFi.SSID());
+
+            Serial.print("IP       : ");
+            Serial.println(WiFi.localIP());
+
+            Serial.print("Gateway  : ");
+            Serial.println(WiFi.gatewayIP());
+
+            Serial.print("RSSI     : ");
+            Serial.println(WiFi.RSSI());
+
+            Serial.println("====================================");
+
+            printed = true;
+        }
+
+        return true;
+    }
+
+    return false;
 }
 
 IPAddress WiFiHandler::getIP()

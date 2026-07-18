@@ -13,6 +13,11 @@ bool Storage::begin()
 
 bool Storage::savefile(String filename,String data)
 {
+  Serial.printf("[SAVEFILE START] Heap = %u\n",
+              ESP.getFreeHeap());
+
+Serial.printf("Data Length = %u\n",
+              data.length());
   File file=LittleFS.open(filename,"w");
 
   if(!file)
@@ -28,12 +33,19 @@ bool Storage::savefile(String filename,String data)
 
 String Storage::readfile(String filename)
 {
+  Serial.printf("[READFILE START] Heap = %u\n",
+              ESP.getFreeHeap());
   File file=LittleFS.open(filename,"r");
 
   if(!file)
   return "";
 
   String data=file.readString();
+  Serial.printf("[READFILE AFTER READ] Heap = %u\n",
+              ESP.getFreeHeap());
+
+Serial.printf("File Size = %u\n",
+              data.length());
   file.close();
 
   return data;
